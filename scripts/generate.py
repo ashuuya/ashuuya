@@ -7,21 +7,25 @@ import base64
 import json
 import os
 import re
+import sys
 import time
 import urllib.parse
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
 from pathlib import Path
 from xml.sax.saxutils import escape as _escape
 
-VERSION = "0.2.5"
+VERSION = "0.2.6"
 
 ROOT = Path(__file__).resolve().parent.parent
 ASSETS = ROOT / "assets"
 
 UA = f"ashuuya-profile-cards/{VERSION} (+https://github.com/ashuuya/ashuuya)"
 TZ = timezone.utc
+UPDATE_MINUTE_UTC = 0
+SHIKIMORI_UPDATE_HOURS_UTC = (0, 12)
+LIBREFM_UPDATE_HOURS_UTC = tuple(range(24))
 
 SHIKI_BASE = "https://shikimori.rip"
 SHIKI_ID = 101969
@@ -117,6 +121,16 @@ def fmt_date(value: str) -> str:
 def fmt_datetime(value: str) -> str:
     dt = datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(TZ)
     return f"{dt.day} {MONTHS[dt.month - 1]} {dt.year}, {dt.hour:02d}:{dt.minute:02d} UTC"
+
+
+def next_update(now: datetime, hours: tuple[int, ...]) -> datetime:
+    now = now.astimezone(TZ)
+    candidate = now.replace(minute=UPDATE_MINUTE_UTC, second=0, microsecond=0)
+    if candidate <= now:
+        candidate += timedelta(hours=1)
+    while candidate.hour not in hours:
+        candidate += timedelta(hours=1)
+    return candidate
 
 
 def fmt_ago(uts: int | str | None, nowplaying: bool = False) -> str:
@@ -437,9 +451,12 @@ def render_shikimori(data: dict) -> str:
     width, height = 880, 872
     parts.append(cover("sh-avatar", image_uri(shiki_user_image(user), cache), 28, 24, 56, 56, defs, rx=28, label="Λ"))
     parts.append(text(100, 47, "shikimori.rip", size=22, weight="700"))
-    updated = fmt_datetime(datetime.now(TZ).isoformat())
+    now = datetime.now(TZ)
+    updated = fmt_datetime(now.isoformat())
+    upcoming = fmt_datetime(next_update(now, SHIKIMORI_UPDATE_HOURS_UTC).isoformat())
     parts.append(text(100, 68, user.get("nickname") or "Shikimori", size=12, fill=MUTED))
     parts.append(text(852, 45, f"updated {updated}", size=11, fill=MUTED, anchor="end"))
+    parts.append(text(852, 61, f"next ~ {upcoming}", size=11, fill=MUTED, anchor="end"))
 
     def stat_box(x: int, title: str, counters: dict, scores: dict, labels: list[tuple[str, str]]) -> None:
         parts.append(f'<rect x="{x}" y="96" width="404" height="100" rx="10" fill="{PANEL}" stroke="{BORDER}"/>')
@@ -695,8 +712,11 @@ def render_librefm(data: dict) -> str:
         playcount = str(info["playcount"])
         subtitle += f" · {playcount} scrobble" if playcount == "1" else f" · {playcount} scrobbles"
     parts.append(text(88, 66, subtitle, size=12, fill=MUTED))
-    updated = fmt_datetime(datetime.now(TZ).isoformat())
+    now = datetime.now(TZ)
+    updated = fmt_datetime(now.isoformat())
+    upcoming = fmt_datetime(next_update(now, LIBREFM_UPDATE_HOURS_UTC).isoformat())
     parts.append(text(852, 45, f"updated {updated}", size=11, fill=MUTED, anchor="end"))
+    parts.append(text(852, 61, f"next ~ {upcoming}", size=11, fill=MUTED, anchor="end"))
 
     parts.append(text(28, 108, "Listening recently", size=13, weight="700"))
     if not recents:
@@ -751,11 +771,20 @@ def write_atomic(path: Path, content: str) -> None:
 
 
 def main() -> None:
-    shiki_svg = render_shikimori(shikimori_data())
-    libre_svg = render_librefm(librefm_data())
-    write_atomic(ASSETS / "shikimori.svg", shiki_svg)
-    write_atomic(ASSETS / "librefm.svg", libre_svg)
-    print(f"profile-cards {VERSION}: wrote shikimori.svg ({len(shiki_svg)} B), librefm.svg ({len(libre_svg)} B)")
+    targets = sys.argv[1:] or ["shikimori", "librefm"]
+    unknown = set(targets) - {"shikimori", "librefm"}
+    if unknown:
+        raise SystemExit(f"unknown target(s): {', '.join(sorted(unknown))}")
+    written: list[str] = []
+    if "shikimori" in targets:
+        shiki_svg = render_shikimori(shikimori_data())
+        write_atomic(ASSETS / "shikimori.svg", shiki_svg)
+        written.append(f"shikimori.svg ({len(shiki_svg)} B)")
+    if "librefm" in targets:
+        libre_svg = render_librefm(librefm_data())
+        write_atomic(ASSETS / "librefm.svg", libre_svg)
+        written.append(f"librefm.svg ({len(libre_svg)} B)")
+    print(f"profile-cards {VERSION}: wrote {', '.join(written)}")
 
 
 if __name__ == "__main__":

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -15,6 +16,15 @@ def main() -> None:
     assert g.status_counts([{"name": "planned", "size": 5}]) == {"planned": 5}
     assert g.fmt_date("2026-11-10T12:00:00+00:00") == "10 Nov 2026"
     assert g.fmt_datetime("2026-11-10T12:00:00+00:00") == "10 Nov 2026, 12:00 UTC"
+    hourly = g.LIBREFM_UPDATE_HOURS_UTC
+    twice = g.SHIKIMORI_UPDATE_HOURS_UTC
+    assert g.next_update(datetime(2027, 1, 1, 16, 8, tzinfo=timezone.utc), hourly) == datetime(2027, 1, 1, 17, 0, tzinfo=timezone.utc)
+    assert g.next_update(datetime(2027, 1, 1, 16, 59, 59, tzinfo=timezone.utc), hourly) == datetime(2027, 1, 1, 17, 0, tzinfo=timezone.utc)
+    assert g.next_update(datetime(2027, 1, 1, 17, 0, tzinfo=timezone.utc), hourly) == datetime(2027, 1, 1, 18, 0, tzinfo=timezone.utc)
+    assert g.next_update(datetime(2027, 1, 1, 16, 8, tzinfo=timezone.utc), twice) == datetime(2027, 1, 2, 0, 0, tzinfo=timezone.utc)
+    assert g.next_update(datetime(2027, 1, 1, 11, 59, tzinfo=timezone.utc), twice) == datetime(2027, 1, 1, 12, 0, tzinfo=timezone.utc)
+    assert g.next_update(datetime(2027, 1, 1, 12, 0, tzinfo=timezone.utc), twice) == datetime(2027, 1, 2, 0, 0, tzinfo=timezone.utc)
+    assert g.next_update(datetime(2027, 1, 1, 23, 30, tzinfo=timezone.utc), hourly) == datetime(2027, 1, 2, 0, 0, tzinfo=timezone.utc)
     assert g.fmt_ago(0, nowplaying=True) == "now"
     assert g.plays_label(1) == "1 play" and g.plays_label(3) == "3 plays"
     assert g.normalize_title_lang("ru") == "ru" and g.normalize_title_lang(None) == "romaji"
