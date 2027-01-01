@@ -11,10 +11,11 @@ import time
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
+from html.parser import HTMLParser
 from pathlib import Path
 from xml.sax.saxutils import escape as _escape
 
-VERSION = "0.2.4"
+VERSION = "0.2.5"
 
 ROOT = Path(__file__).resolve().parent.parent
 ASSETS = ROOT / "assets"
@@ -32,6 +33,7 @@ DEFAULT_TITLE_LANG = "romaji"
 FAV_ANIME_LIMIT = 12
 FAV_MANGA_LIMIT = 8
 FAV_RANOBO_LIMIT = 8
+FAV_VN_LIMIT = 12
 RECENT_LIMIT = 6
 TOP_LIMIT = 5
 
@@ -313,11 +315,107 @@ def shikimori_detail(target_type: str, target_id: int | str, cache: dict[tuple[s
     return cache[key]
 
 
+class _VNFavoritesParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.items: list[dict] = []
+        self._item: dict | None = None
+        self._capture: str | None = None
+        self._buf: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attrs = dict(attrs)
+        classes = (attrs.get("class") or "").split()
+        if tag == "article":
+            if "c-visual_novel" in classes and self._item is None:
+                match = re.search(r"entry-(\d+)", " ".join(classes)) or re.search(r"(\d+)", attrs.get("id") or "")
+                self._item = {
+                    "id": int(match.group(1)) if match else None,
+                    "name_en": "",
+                    "name_ru": "",
+                    "data_title": "",
+                    "image": None,
+                    "url": None,
+                }
+            return
+        if self._item is None:
+            return
+        if attrs.get("data-title") and not self._item["data_title"]:
+            self._item["data_title"] = attrs["data-title"].strip()
+        if tag == "img":
+            src = attrs.get("src") or ""
+            if src and not src.startswith("data:") and "missing" not in src and not self._item["image"]:
+                self._item["image"] = src
+        elif tag == "div":
+            href = attrs.get("data-href") or ""
+            if href.startswith("/visual_novels/") and not self._item["url"]:
+                self._item["url"] = href
+        elif tag == "a":
+            href = attrs.get("href") or ""
+            if href.startswith("/visual_novels/") and not self._item["url"]:
+                self._item["url"] = href
+            if "title" in classes and attrs.get("title") and not self._item["data_title"]:
+                self._item["data_title"] = attrs["title"].strip()
+        elif tag == "span":
+            if "name-en" in classes:
+                self._capture, self._buf = "name_en", []
+            elif "name-ru" in classes:
+                self._capture, self._buf = "name_ru", []
+
+    def handle_data(self, data: str) -> None:
+        if self._item is not None and self._capture:
+            self._buf.append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        if self._item is None:
+            return
+        if tag == "span" and self._capture:
+            value = " ".join("".join(self._buf).split())
+            if value:
+                self._item[self._capture] = value
+            self._capture, self._buf = None, []
+        elif tag == "article":
+            item = self._item
+            self._item, self._capture, self._buf = None, None, []
+            self.items.append(item)
+
+
+def parse_vn_favourites(page: str) -> list[dict]:
+    parser = _VNFavoritesParser()
+    parser.feed(page)
+    parser.close()
+    out: list[dict] = []
+    seen: set[int] = set()
+    for item in parser.items:
+        if item["id"] in seen:
+            continue
+        seen.add(item["id"])
+        name = item["name_en"] or item["data_title"] or item["name_ru"] or "Untitled"
+        out.append(
+            {
+                "id": item["id"],
+                "name": name,
+                "russian": item["name_ru"],
+                "image": shiki_url(item["image"]),
+                "url": shiki_url(item["url"]),
+            }
+        )
+    return out
+
+
+def shikimori_vn_favourites(nickname: str) -> list[dict]:
+    page = fetch(f"{SHIKI_BASE}/{urllib.parse.quote(nickname)}/favorites").decode("utf-8", "replace")
+    return parse_vn_favourites(page)
+
+
 def shikimori_data() -> dict:
     base = f"{SHIKI_BASE}/api/users/{SHIKI_ID}"
+    user = get_json(base)
+    favourites = get_json(base + "/favourites")
+    favourites["visual_novels"] = shikimori_vn_favourites(user.get("nickname") or "")
     return {
-        "user": get_json(base),
-        "favourites": get_json(base + "/favourites"),
+        "user": user,
+        "favourites": favourites,
         "anime_rates": shikimori_rates("Anime", ("completed",)),
         "manga_rates": shikimori_rates("Manga", ("watching", "rewatching")),
     }
@@ -336,7 +434,7 @@ def render_shikimori(data: dict) -> str:
     defs: list[str] = []
     parts: list[str] = []
 
-    width, height = 880, 750
+    width, height = 880, 872
     parts.append(cover("sh-avatar", image_uri(shiki_user_image(user), cache), 28, 24, 56, 56, defs, rx=28, label="Λ"))
     parts.append(text(100, 47, "shikimori.rip", size=22, weight="700"))
     updated = fmt_datetime(datetime.now(TZ).isoformat())
@@ -434,7 +532,16 @@ def render_shikimori(data: dict) -> str:
 
     parts.append(text(28, 358, "Favourites", size=13, weight="700"))
 
-    def fav_row(label: str, items: list, target_type: str, y_label: int, y_covers: int, limit: int, prefix: str) -> None:
+    def fav_row(
+        label: str,
+        items: list,
+        target_type: str,
+        y_label: int,
+        y_covers: int,
+        limit: int,
+        prefix: str,
+        resolve_detail: bool = True,
+    ) -> None:
         parts.append(text(28, y_label, label, size=12, fill=MUTED, weight="700"))
         items = (items or [])[:limit]
         if not items:
@@ -449,11 +556,12 @@ def render_shikimori(data: dict) -> str:
         h = round(w * 1.4)
         for i, entry in enumerate(items):
             item = entry
-            try:
-                detail = shikimori_detail(target_type, entry["id"], detail_cache)
-                item = {**entry, **{k: v for k, v in detail.items() if v not in (None, "")}}
-            except Exception:
-                pass
+            if resolve_detail:
+                try:
+                    detail = shikimori_detail(target_type, entry["id"], detail_cache)
+                    item = {**entry, **{k: v for k, v in detail.items() if v not in (None, "")}}
+                except Exception:
+                    pass
             title, _ = title_fields(item, lang)
             x = 28 + i * (w + gap)
             uri = image_uri(shiki_item_image(item), cache)
@@ -463,6 +571,7 @@ def render_shikimori(data: dict) -> str:
     fav_row("Anime", favs.get("animes") or [], "Anime", 382, 392, FAV_ANIME_LIMIT, "sh-fav-a")
     fav_row("Manga", favs.get("mangas") or [], "Manga", 504, 514, FAV_MANGA_LIMIT, "sh-fav-m")
     fav_row("Ranobe", favs.get("ranobe") or [], "Manga", 626, 636, FAV_RANOBO_LIMIT, "sh-fav-r")
+    fav_row("Visual novels", favs.get("visual_novels") or [], "Manga", 748, 758, FAV_VN_LIMIT, "sh-fav-v", resolve_detail=False)
 
     return svg_doc(width, height, "Shikimori card", defs, "".join(parts))
 

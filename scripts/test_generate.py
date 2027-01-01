@@ -31,6 +31,22 @@ def main() -> None:
     assert g.shiki_item_image({"image": "/uploads/x.webp"}) == "https://shikimori.rip/uploads/x.webp"
     assert g.shiki_item_image({"image": "/assets/globals/missing_x64.jpg"}) is None
     assert g.esc("<a&b>") == "&lt;a&amp;b&gt;"
+    vn_html = (
+        '<article class="c-column b-catalog_entry c-visual_novel entry-945 ">'
+        '<div class="cover" data-href="/visual_novels/945-katawa-shoujo" data-title="Katawa Shoujo">'
+        '<img alt="Katawa Shoujo" src="/uploads/poster/837994/image/preview_alt-x.jpeg" /></div></article>'
+        '<article class="c-column b-catalog_entry c-visual_novel entry-2002 ">'
+        '<div class="cover" data-href="/visual_novels/2002-steins-gate" data-title="STEINS;GATE">'
+        '<img alt="Врата Штейна" src="/uploads/poster/785831/image/preview_alt-y.jpeg" /></div>'
+        '<a class="title two_lined" href="/visual_novels/2002-steins-gate" title="STEINS;GATE">'
+        '<span class="name-en">STEINS;GATE</span><span class="name-ru">Врата Штейна</span></a></article>'
+    )
+    vn = g.parse_vn_favourites(vn_html)
+    assert vn[0]["id"] == 945 and vn[0]["name"] == "Katawa Shoujo" and vn[0]["russian"] == ""
+    assert vn[1]["name"] == "STEINS;GATE" and vn[1]["russian"] == "Врата Штейна"
+    assert vn[1]["image"] == "https://shikimori.rip/uploads/poster/785831/image/preview_alt-y.jpeg"
+    assert vn[1]["url"] == "https://shikimori.rip/visual_novels/2002-steins-gate"
+    assert g.parse_vn_favourites("<div></div>") == []
     assert g.lf_text({"#text": " x "}) == "x"
     assert g.lf_list({"x": {"y": {"name": "one"}}}, "x", "y") == [{"name": "one"}]
     print("ok")
