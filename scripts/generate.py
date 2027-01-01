@@ -15,7 +15,7 @@ from pathlib import Path
 from xml.sax.saxutils import escape as _escape
 from zoneinfo import ZoneInfo
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 
 ROOT = Path(__file__).resolve().parent.parent
 ASSETS = ROOT / "assets"
@@ -23,12 +23,13 @@ ASSETS = ROOT / "assets"
 UA = f"ashuuya-profile-cards/{VERSION} (+https://github.com/ashuuya/ashuuya)"
 TZ = ZoneInfo("Asia/Irkutsk")
 
-SHIKI_BASE = "https://shikimori.io"
+SHIKI_BASE = "https://shikimori.rip"
 SHIKI_ID = 101969
 LIBREFM_API = "https://libre.fm/2.0/"
 LIBREFM_USER = "ashuuya"
 ITUNES_API = "https://itunes.apple.com/search"
 
+DEFAULT_TITLE_LANG = "romaji"
 FAV_ANIME_LIMIT = 12
 FAV_MANGA_LIMIT = 8
 RECENT_LIMIT = 6
@@ -43,10 +44,11 @@ SHIKI_ACCENT = "#f778ba"
 LIBRE_ACCENT = "#f0883e"
 FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Ubuntu, sans-serif"
 
-MONTHS = ("янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек")
-ACTIVE_STATUSES = {"completed", "watching", "rewatching"}
-ANIME_STATUS_RU = {"completed": "Просмотрено", "watching": "Смотрю", "rewatching": "Пересматриваю"}
-MANGA_STATUS_RU = {"completed": "Прочитано", "watching": "Читаю", "rewatching": "Перечитываю"}
+MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+ANIME_STATUS = {"completed": "Completed", "watching": "Watching", "rewatching": "Rewatching"}
+MANGA_STATUS = {"completed": "Completed", "watching": "Reading", "rewatching": "Re-reading"}
+ANIME_WATCHED = {"completed"}
+MANGA_READING = {"watching", "rewatching"}
 
 
 def esc(value: object) -> str:
@@ -56,6 +58,31 @@ def esc(value: object) -> str:
 def trunc(value: object, limit: int) -> str:
     text = " ".join(("" if value is None else str(value)).split())
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+
+def normalize_title_lang(value: str | None) -> str:
+    value = (value or DEFAULT_TITLE_LANG).strip().lower()
+    if value in ("ru", "russian", "rus"):
+        return "ru"
+    if value in ("romaji", "en", "english"):
+        return "romaji"
+    raise ValueError(f"TITLE_LANG must be romaji or ru, got: {value!r}")
+
+
+def title_lang() -> str:
+    return normalize_title_lang(os.environ.get("TITLE_LANG", DEFAULT_TITLE_LANG))
+
+
+def title_fields(item: dict, lang: str) -> tuple[str, str]:
+    name = (item.get("name") or "").strip()
+    russian = (item.get("russian") or "").strip()
+    if lang == "ru":
+        primary = russian or name or "Untitled"
+        secondary = name if russian and name and name != russian else ""
+    else:
+        primary = name or russian or "Untitled"
+        secondary = ""
+    return primary, secondary
 
 
 def avg_score(scores: dict | list | None) -> tuple[float | None, int]:
@@ -87,20 +114,25 @@ def fmt_date(value: str) -> str:
 
 def fmt_ago(uts: int | str | None, nowplaying: bool = False) -> str:
     if nowplaying:
-        return "сейчас"
+        return "now"
     if not uts:
         return ""
     diff = max(0, int(time.time()) - int(uts))
     if diff < 60:
-        return "только что"
+        return "just now"
     if diff < 3600:
-        return f"{diff // 60} мин назад"
+        return f"{diff // 60} min ago"
     if diff < 86400:
-        return f"{diff // 3600} ч назад"
+        return f"{diff // 3600} hr ago"
     if diff < 86400 * 7:
-        return f"{diff // 86400} дн назад"
+        days = diff // 86400
+        return f"{days} day ago" if days == 1 else f"{days} days ago"
     dt = datetime.fromtimestamp(int(uts), TZ)
-    return f"{dt.day:02d}.{dt.month:02d}.{dt.year}"
+    return f"{dt.day} {MONTHS[dt.month - 1]} {dt.year}"
+
+
+def plays_label(count: int) -> str:
+    return f"{count} play" if count == 1 else f"{count} plays"
 
 
 def fetch(url: str, *, retries: int = 3, delay: float = 2.0, timeout: float = 30) -> bytes:
@@ -146,6 +178,8 @@ def image_uri(url: str | None, cache: dict[str, str | None]) -> str | None:
             mime = "image/png"
         elif raw.startswith(b"GIF8"):
             mime = "image/gif"
+        elif raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
+            mime = "image/webp"
         if mime and len(raw) <= 500_000:
             uri = f"data:{mime};base64," + base64.b64encode(raw).decode("ascii")
     except Exception:
@@ -216,27 +250,32 @@ def shiki_url(url: str | None) -> str | None:
 def shiki_user_image(user: dict) -> str | None:
     image = user.get("image")
     if isinstance(image, dict):
-        return image.get("x160") or image.get("x148") or image.get("x64") or next(iter(image.values()), None)
-    if isinstance(image, str):
-        return image
-    return None
-
-
-def rate_image(rate: dict, key: str) -> str | None:
-    item = rate.get(key) or {}
-    image = item.get("image")
-    if isinstance(image, dict):
-        return shiki_url(image.get("x96") or image.get("preview") or image.get("original") or image.get("x48"))
+        return shiki_url(image.get("x160") or image.get("x148") or image.get("x64") or next(iter(image.values()), None))
     if isinstance(image, str):
         return shiki_url(image)
     return None
 
 
-def latest_rate(rates: list, key: str) -> dict | None:
+def shiki_item_image(item: dict) -> str | None:
+    image = item.get("image")
+    if isinstance(image, dict):
+        return shiki_url(image.get("x96") or image.get("preview") or image.get("original") or image.get("x48"))
+    if isinstance(image, str):
+        if "missing" in image:
+            return None
+        return shiki_url(image)
+    return None
+
+
+def latest_rate(rates: list, target_type: str, statuses: set[str] | None = None) -> dict | None:
     best = None
     best_dt = None
     for rate in rates or []:
-        if rate.get("status") not in ACTIVE_STATUSES or not rate.get(key) or not rate.get("updated_at"):
+        if str(rate.get("target_type") or "").lower() != target_type.lower():
+            continue
+        if statuses is not None and rate.get("status") not in statuses:
+            continue
+        if not rate.get("target_id") or not rate.get("updated_at"):
             continue
         try:
             dt = datetime.fromisoformat(rate["updated_at"].replace("Z", "+00:00"))
@@ -247,32 +286,56 @@ def latest_rate(rates: list, key: str) -> dict | None:
     return best
 
 
+def shikimori_rates(target_type: str, statuses: tuple[str, ...]) -> list:
+    rows: list = []
+    for status in statuses:
+        query = urllib.parse.urlencode(
+            {"user_id": SHIKI_ID, "target_type": target_type, "status": status}
+        )
+        payload = get_json(f"{SHIKI_BASE}/api/v2/user_rates?{query}")
+        if isinstance(payload, list):
+            rows.extend(payload)
+        elif isinstance(payload, dict):
+            rows.extend(payload.get("user_rates") or payload.get("items") or [])
+    return rows
+
+
+def shikimori_detail(target_type: str, target_id: int | str, cache: dict[tuple[str, int], dict]) -> dict:
+    key = (target_type, int(target_id))
+    if key not in cache:
+        path = "animes" if target_type == "Anime" else "mangas"
+        cache[key] = get_json(f"{SHIKI_BASE}/api/{path}/{int(target_id)}")
+    return cache[key]
+
+
 def shikimori_data() -> dict:
     base = f"{SHIKI_BASE}/api/users/{SHIKI_ID}"
     return {
         "user": get_json(base),
         "favourites": get_json(base + "/favourites"),
-        "anime_rates": get_json(base + "/anime_rates?limit=2000"),
-        "manga_rates": get_json(base + "/manga_rates?limit=2000"),
+        "anime_rates": shikimori_rates("Anime", ("completed",)),
+        "manga_rates": shikimori_rates("Manga", ("watching", "rewatching")),
     }
 
 
 def render_shikimori(data: dict) -> str:
     user = data["user"]
+    lang = title_lang()
     stats = user.get("stats") or {}
     statuses = stats.get("statuses") or {}
     anime_stats = status_counts(statuses.get("anime"))
     manga_stats = status_counts(statuses.get("manga"))
     favs = data["favourites"] or {}
     cache: dict[str, str | None] = {}
+    detail_cache: dict[tuple[str, int], dict] = {}
     defs: list[str] = []
     parts: list[str] = []
 
     width, height = 880, 628
     parts.append(cover("sh-avatar", image_uri(shiki_user_image(user), cache), 28, 24, 56, 56, defs, rx=28, label="Λ"))
     parts.append(text(100, 47, user.get("nickname") or "Shikimori", size=22, weight="700"))
-    updated = datetime.now(TZ).strftime("%d.%m.%Y")
-    parts.append(text(100, 68, f"shikimori.rip · обновлено {updated}", size=12, fill=MUTED))
+    updated = fmt_date(datetime.now(TZ).isoformat())
+    parts.append(text(100, 68, f"shikimori.rip · updated {updated}", size=12, fill=MUTED))
     parts.append(text(852, 45, "Shikimori", size=12, fill=SHIKI_ACCENT, weight="700", anchor="end"))
 
     def stat_box(x: int, title: str, counters: dict, scores: dict, labels: list[tuple[str, str]]) -> None:
@@ -289,69 +352,88 @@ def render_shikimori(data: dict) -> str:
 
     stat_box(
         28,
-        "Аниме",
+        "Anime",
         anime_stats,
         (stats.get("scores") or {}).get("anime") or {},
         [
-            ("planned", "В планах"),
-            ("watching", "Смотрю"),
-            ("completed", "Просмотрено"),
-            ("on_hold", "Отложено"),
-            ("dropped", "Брошено"),
+            ("planned", "Planned"),
+            ("watching", "Watching"),
+            ("completed", "Completed"),
+            ("on_hold", "On hold"),
+            ("dropped", "Dropped"),
         ],
     )
     stat_box(
         448,
-        "Манга",
+        "Manga",
         manga_stats,
         (stats.get("scores") or {}).get("manga") or {},
         [
-            ("planned", "В планах"),
-            ("watching", "Читаю"),
-            ("completed", "Прочитано"),
-            ("on_hold", "Отложено"),
-            ("dropped", "Брошено"),
+            ("planned", "Planned"),
+            ("watching", "Reading"),
+            ("completed", "Completed"),
+            ("on_hold", "On hold"),
+            ("dropped", "Dropped"),
         ],
     )
 
-    def last_card(x: int, label_text: str, rate: dict | None, key: str, is_manga: bool) -> None:
+    def last_card(x: int, label_text: str, rate: dict | None, target_type: str, is_manga: bool) -> None:
         parts.append(f'<rect x="{x}" y="214" width="404" height="116" rx="10" fill="{PANEL}" stroke="{BORDER}"/>')
         if not rate:
             parts.append(text(x + 16, 238, label_text, size=11, fill=SHIKI_ACCENT))
-            parts.append(text(x + 16, 276, "Нет данных", size=14, fill=MUTED))
+            parts.append(text(x + 16, 276, "No data", size=14, fill=MUTED))
             return
-        item = rate.get(key) or {}
-        uri = image_uri(rate_image(rate, key), cache)
-        parts.append(cover(f"sh-last-{key}", uri, x + 12, 227, 60, 90, defs, label="А" if not is_manga else "М"))
-        name = item.get("russian") or item.get("name") or "Без названия"
+        item = shikimori_detail(target_type, rate["target_id"], detail_cache)
+        uri = image_uri(shiki_item_image(item), cache)
+        parts.append(cover(f"sh-last-{target_type.lower()}", uri, x + 12, 227, 60, 90, defs, label="A" if not is_manga else "M"))
+        primary, secondary = title_fields(item, lang)
         parts.append(text(x + 88, 246, label_text, size=11, fill=SHIKI_ACCENT))
-        parts.append(text(x + 88, 272, trunc(name, 34), size=14, weight="700"))
-        original = item.get("name") if item.get("russian") else ""
-        if original:
-            parts.append(text(x + 88, 292, trunc(original, 42), size=11, fill=MUTED))
-        status_map = MANGA_STATUS_RU if is_manga else ANIME_STATUS_RU
-        status_ru = status_map.get(rate.get("status") or "", rate.get("status") or "")
+        parts.append(text(x + 88, 272, trunc(primary, 34), size=14, weight="700"))
+        if secondary:
+            parts.append(text(x + 88, 292, trunc(secondary, 42), size=11, fill=MUTED))
+            meta_y = 314
+        else:
+            meta_y = 294
+        status_map = MANGA_STATUS if is_manga else ANIME_STATUS
+        status_text = status_map.get(rate.get("status") or "", rate.get("status") or "")
         units: list[str] = []
         if is_manga:
-            if item.get("chapters"):
-                units.append(f"{item['chapters']} гл.")
-            if item.get("volumes"):
-                units.append(f"{item['volumes']} т.")
-        elif item.get("episodes"):
-            units.append(f"{item['episodes']} эп.")
-        meta = " · ".join([status_ru] + units + [fmt_date(rate["updated_at"])])
-        parts.append(text(x + 88, 314, meta, size=11))
+            chapters = rate.get("chapters")
+            total_chapters = item.get("chapters")
+            if chapters:
+                if total_chapters and str(total_chapters) != str(chapters):
+                    units.append(f"{chapters} / {total_chapters} ch.")
+                else:
+                    units.append(f"{chapters} ch.")
+            volumes = rate.get("volumes")
+            total_volumes = item.get("volumes")
+            if volumes:
+                if total_volumes and str(total_volumes) != str(volumes):
+                    units.append(f"{volumes} / {total_volumes} vol.")
+                else:
+                    units.append(f"{volumes} vol.")
+        else:
+            watched = rate.get("episodes")
+            total_episodes = item.get("episodes")
+            if watched is not None and total_episodes:
+                units.append(f"{watched} / {total_episodes} ep.")
+            elif watched:
+                units.append(f"{watched} ep.")
+            elif total_episodes:
+                units.append(f"{total_episodes} ep.")
+        meta = " · ".join([status_text] + units + [fmt_date(rate["updated_at"])])
+        parts.append(text(x + 88, meta_y, meta, size=11))
 
-    last_card(28, "Последнее просмотренное", latest_rate(data["anime_rates"], "anime"), "anime", False)
-    last_card(448, "Последнее прочитанное", latest_rate(data["manga_rates"], "manga"), "manga", True)
+    last_card(28, "Last watched", latest_rate(data["anime_rates"], "Anime", ANIME_WATCHED), "Anime", False)
+    last_card(448, "Last read", latest_rate(data["manga_rates"], "Manga", MANGA_READING), "Manga", True)
 
-    parts.append(text(28, 358, "Избранное", size=13, weight="700"))
+    parts.append(text(28, 358, "Favourites", size=13, weight="700"))
 
-    def fav_row(label: str, items: list, y_label: int, y_covers: int, limit: int, prefix: str) -> None:
+    def fav_row(label: str, items: list, target_type: str, y_label: int, y_covers: int, limit: int, prefix: str) -> None:
         parts.append(text(28, y_label, label, size=12, fill=MUTED, weight="700"))
         items = (items or [])[:limit]
         if not items:
-            parts.append(text(28, y_covers + 20, "Пока пусто", size=12, fill=MUTED))
+            parts.append(text(28, y_covers + 20, "No favourites yet", size=12, fill=MUTED))
             return
         n = len(items)
         w = 60.0
@@ -360,20 +442,23 @@ def render_shikimori(data: dict) -> str:
             w = max(24.0, (824 - 6 * (n - 1)) / n)
             gap = 6.0
         h = round(w * 1.4)
-        for i, item in enumerate(items):
+        for i, entry in enumerate(items):
+            item = entry
+            try:
+                detail = shikimori_detail(target_type, entry["id"], detail_cache)
+                item = {**entry, **{k: v for k, v in detail.items() if v not in (None, "")}}
+            except Exception:
+                pass
+            title, _ = title_fields(item, lang)
             x = 28 + i * (w + gap)
-            title = item.get("russian") or item.get("name") or ""
-            image = shiki_url(item.get("image"))
-            if image and "/x64/" in image:
-                image = image.replace("/x64/", "/x96/")
-            uri = image_uri(image, cache)
+            uri = image_uri(shiki_item_image(item), cache)
             body = cover(f"{prefix}-{i}", uri, round(x, 1), y_covers, round(w, 1), h, defs, label=title[:1] or "?")
             parts.append(f"<g><title>{esc(title)}</title>{body}</g>")
 
-    fav_row("Аниме", favs.get("animes") or [], 382, 392, FAV_ANIME_LIMIT, "sh-fav-a")
-    fav_row("Манга", favs.get("mangas") or [], 504, 514, FAV_MANGA_LIMIT, "sh-fav-m")
+    fav_row("Anime", favs.get("animes") or [], "Anime", 382, 392, FAV_ANIME_LIMIT, "sh-fav-a")
+    fav_row("Manga", favs.get("mangas") or [], "Manga", 504, 514, FAV_MANGA_LIMIT, "sh-fav-m")
 
-    return svg_doc(width, height, "Профиль Shikimori", defs, "".join(parts))
+    return svg_doc(width, height, "Shikimori card", defs, "".join(parts))
 
 
 def librefm_call(method: str, **params):
@@ -492,12 +577,15 @@ def render_librefm(data: dict) -> str:
     parts.append(text(88, 45, "Libre.fm", size=22, weight="700"))
     subtitle = LIBREFM_USER
     if info["playcount"]:
-        subtitle += f" · {info['playcount']} прослушиваний"
+        playcount = str(info["playcount"])
+        subtitle += f" · {playcount} scrobble" if playcount == "1" else f" · {playcount} scrobbles"
     parts.append(text(88, 66, subtitle, size=12, fill=MUTED))
-    updated = datetime.now(TZ).strftime("%d.%m.%Y")
-    parts.append(text(852, 45, f"обновлено {updated}", size=11, fill=MUTED, anchor="end"))
+    updated = fmt_date(datetime.now(TZ).isoformat())
+    parts.append(text(852, 45, f"updated {updated}", size=11, fill=MUTED, anchor="end"))
 
-    parts.append(text(28, 108, "Слушал недавно", size=13, weight="700"))
+    parts.append(text(28, 108, "Listening recently", size=13, weight="700"))
+    if not recents:
+        parts.append(text(28, 150, "No plays yet", size=12, fill=MUTED))
     for i in range(RECENT_LIMIT):
         x = 28 + (i % 2) * 420
         y = 122 + (i // 2) * 62
@@ -512,30 +600,29 @@ def render_librefm(data: dict) -> str:
         if when:
             parts.append(text(x + 404, y + 36, when, size=10, fill=MUTED, anchor="end"))
 
-    parts.append(text(28, 328, "Топ артистов · месяц", size=13, weight="700"))
+    parts.append(text(28, 328, "Top artists · month", size=13, weight="700"))
     if not artists:
-        parts.append(text(28, 366, "Нет данных", size=12, fill=MUTED))
+        parts.append(text(28, 366, "No data", size=12, fill=MUTED))
     for i, artist in enumerate(artists[:TOP_LIMIT]):
         y = 342 + i * 48
         parts.append(text(28, y + 22, str(i + 1), size=11, fill=MUTED))
         upper = image_uri(itunes_cover(artist["name"], cache), cache)
         parts.append(cover(f"lf-artist-{i}", upper, 48, y, 36, 36, defs, label=artist["name"][:1] or "♪"))
         parts.append(text(94, y + 22, trunc(artist["name"], 32), size=12, weight="600"))
-        plays = f"{artist['plays']} прослушиваний"
-        parts.append(text(432, y + 22, plays, size=10, fill=MUTED, anchor="end"))
+        parts.append(text(432, y + 22, plays_label(artist["plays"]), size=10, fill=MUTED, anchor="end"))
 
-    parts.append(text(448, 328, "Топ треков · месяц", size=13, weight="700"))
+    parts.append(text(448, 328, "Top tracks · month", size=13, weight="700"))
     if not tracks:
-        parts.append(text(448, 366, "Нет данных", size=12, fill=MUTED))
+        parts.append(text(448, 366, "No data", size=12, fill=MUTED))
     for i, track in enumerate(tracks[:TOP_LIMIT]):
         y = 342 + i * 48
         uri = image_uri(itunes_cover(f"{track['artist']} {track['title']}", cache), cache)
         parts.append(cover(f"lf-track-{i}", uri, 448, y, 36, 36, defs, label="♪"))
         parts.append(text(494, y + 16, trunc(track["title"], 32), size=12, weight="600"))
         parts.append(text(494, y + 32, trunc(track["artist"], 30), size=10, fill=MUTED))
-        parts.append(text(852, y + 16, str(track["plays"]), size=10, fill=MUTED, anchor="end"))
+        parts.append(text(852, y + 16, plays_label(track["plays"]), size=10, fill=MUTED, anchor="end"))
 
-    return svg_doc(width, height, "Музыка Libre.fm", defs, "".join(parts))
+    return svg_doc(width, height, "Libre.fm card", defs, "".join(parts))
 
 
 def write_atomic(path: Path, content: str) -> None:
