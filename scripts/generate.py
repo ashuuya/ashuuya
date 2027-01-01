@@ -15,7 +15,7 @@ from pathlib import Path
 from xml.sax.saxutils import escape as _escape
 from zoneinfo import ZoneInfo
 
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 
 ROOT = Path(__file__).resolve().parent.parent
 ASSETS = ROOT / "assets"
@@ -335,8 +335,8 @@ def render_shikimori(data: dict) -> str:
     parts.append(cover("sh-avatar", image_uri(shiki_user_image(user), cache), 28, 24, 56, 56, defs, rx=28, label="Λ"))
     parts.append(text(100, 47, user.get("nickname") or "Shikimori", size=22, weight="700"))
     updated = fmt_date(datetime.now(TZ).isoformat())
-    parts.append(text(100, 68, f"shikimori.rip · updated {updated}", size=12, fill=MUTED))
-    parts.append(text(852, 45, "Shikimori", size=12, fill=SHIKI_ACCENT, weight="700", anchor="end"))
+    parts.append(text(100, 68, "shikimori.rip", size=12, fill=MUTED))
+    parts.append(text(852, 45, f"updated {updated}", size=11, fill=MUTED, anchor="end"))
 
     def stat_box(x: int, title: str, counters: dict, scores: dict, labels: list[tuple[str, str]]) -> None:
         parts.append(f'<rect x="{x}" y="96" width="404" height="100" rx="10" fill="{PANEL}" stroke="{BORDER}"/>')
@@ -574,8 +574,8 @@ def render_librefm(data: dict) -> str:
 
     width, height = 880, 604
     parts.append(cover("lf-avatar", image_uri(info["image"], cache), 28, 24, 48, 48, defs, rx=24, label="L"))
-    parts.append(text(88, 45, "Libre.fm", size=22, weight="700"))
-    subtitle = LIBREFM_USER
+    parts.append(text(88, 45, LIBREFM_USER, size=22, weight="700"))
+    subtitle = "Libre.fm"
     if info["playcount"]:
         playcount = str(info["playcount"])
         subtitle += f" · {playcount} scrobble" if playcount == "1" else f" · {playcount} scrobbles"
