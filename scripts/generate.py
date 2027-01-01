@@ -10,18 +10,17 @@ import re
 import time
 import urllib.parse
 import urllib.request
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from xml.sax.saxutils import escape as _escape
-from zoneinfo import ZoneInfo
 
-VERSION = "0.2.2"
+VERSION = "0.2.3"
 
 ROOT = Path(__file__).resolve().parent.parent
 ASSETS = ROOT / "assets"
 
 UA = f"ashuuya-profile-cards/{VERSION} (+https://github.com/ashuuya/ashuuya)"
-TZ = ZoneInfo("Asia/Irkutsk")
+TZ = timezone.utc
 
 SHIKI_BASE = "https://shikimori.rip"
 SHIKI_ID = 101969
@@ -32,6 +31,7 @@ ITUNES_API = "https://itunes.apple.com/search"
 DEFAULT_TITLE_LANG = "romaji"
 FAV_ANIME_LIMIT = 12
 FAV_MANGA_LIMIT = 8
+FAV_RANOBO_LIMIT = 8
 RECENT_LIMIT = 6
 TOP_LIMIT = 5
 
@@ -114,7 +114,7 @@ def fmt_date(value: str) -> str:
 
 def fmt_datetime(value: str) -> str:
     dt = datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(TZ)
-    return f"{dt.day} {MONTHS[dt.month - 1]} {dt.year}, {dt.hour:02d}:{dt.minute:02d}"
+    return f"{dt.day} {MONTHS[dt.month - 1]} {dt.year}, {dt.hour:02d}:{dt.minute:02d} UTC"
 
 
 def fmt_ago(uts: int | str | None, nowplaying: bool = False) -> str:
@@ -336,7 +336,7 @@ def render_shikimori(data: dict) -> str:
     defs: list[str] = []
     parts: list[str] = []
 
-    width, height = 880, 628
+    width, height = 880, 750
     parts.append(cover("sh-avatar", image_uri(shiki_user_image(user), cache), 28, 24, 56, 56, defs, rx=28, label="Λ"))
     parts.append(text(100, 47, user.get("nickname") or "Shikimori", size=22, weight="700"))
     updated = fmt_datetime(datetime.now(TZ).isoformat())
@@ -462,6 +462,7 @@ def render_shikimori(data: dict) -> str:
 
     fav_row("Anime", favs.get("animes") or [], "Anime", 382, 392, FAV_ANIME_LIMIT, "sh-fav-a")
     fav_row("Manga", favs.get("mangas") or [], "Manga", 504, 514, FAV_MANGA_LIMIT, "sh-fav-m")
+    fav_row("Ranobe", favs.get("ranobe") or [], "Manga", 626, 636, FAV_RANOBO_LIMIT, "sh-fav-r")
 
     return svg_doc(width, height, "Shikimori card", defs, "".join(parts))
 

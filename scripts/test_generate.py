@@ -14,7 +14,7 @@ def main() -> None:
     assert g.avg_score({}) == (None, 0)
     assert g.status_counts([{"name": "planned", "size": 5}]) == {"planned": 5}
     assert g.fmt_date("2026-11-10T12:00:00+00:00") == "10 Nov 2026"
-    assert g.fmt_datetime("2026-11-10T12:00:00+00:00") == "10 Nov 2026, 20:00"
+    assert g.fmt_datetime("2026-11-10T12:00:00+00:00") == "10 Nov 2026, 12:00 UTC"
     assert g.fmt_ago(0, nowplaying=True) == "now"
     assert g.plays_label(1) == "1 play" and g.plays_label(3) == "3 plays"
     assert g.normalize_title_lang("ru") == "ru" and g.normalize_title_lang(None) == "romaji"
