@@ -15,7 +15,7 @@ from pathlib import Path
 from xml.sax.saxutils import escape as _escape
 from zoneinfo import ZoneInfo
 
-VERSION = "0.2.1"
+VERSION = "0.2.2"
 
 ROOT = Path(__file__).resolve().parent.parent
 ASSETS = ROOT / "assets"
@@ -110,6 +110,11 @@ def status_counts(raw: dict | list | None) -> dict:
 def fmt_date(value: str) -> str:
     dt = datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(TZ)
     return f"{dt.day} {MONTHS[dt.month - 1]} {dt.year}"
+
+
+def fmt_datetime(value: str) -> str:
+    dt = datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(TZ)
+    return f"{dt.day} {MONTHS[dt.month - 1]} {dt.year}, {dt.hour:02d}:{dt.minute:02d}"
 
 
 def fmt_ago(uts: int | str | None, nowplaying: bool = False) -> str:
@@ -334,7 +339,7 @@ def render_shikimori(data: dict) -> str:
     width, height = 880, 628
     parts.append(cover("sh-avatar", image_uri(shiki_user_image(user), cache), 28, 24, 56, 56, defs, rx=28, label="Λ"))
     parts.append(text(100, 47, user.get("nickname") or "Shikimori", size=22, weight="700"))
-    updated = fmt_date(datetime.now(TZ).isoformat())
+    updated = fmt_datetime(datetime.now(TZ).isoformat())
     parts.append(text(100, 68, "shikimori.rip", size=12, fill=MUTED))
     parts.append(text(852, 45, f"updated {updated}", size=11, fill=MUTED, anchor="end"))
 
@@ -575,12 +580,12 @@ def render_librefm(data: dict) -> str:
     width, height = 880, 604
     parts.append(cover("lf-avatar", image_uri(info["image"], cache), 28, 24, 48, 48, defs, rx=24, label="L"))
     parts.append(text(88, 45, LIBREFM_USER, size=22, weight="700"))
-    subtitle = "Libre.fm"
+    subtitle = "libre.fm"
     if info["playcount"]:
         playcount = str(info["playcount"])
         subtitle += f" · {playcount} scrobble" if playcount == "1" else f" · {playcount} scrobbles"
     parts.append(text(88, 66, subtitle, size=12, fill=MUTED))
-    updated = fmt_date(datetime.now(TZ).isoformat())
+    updated = fmt_datetime(datetime.now(TZ).isoformat())
     parts.append(text(852, 45, f"updated {updated}", size=11, fill=MUTED, anchor="end"))
 
     parts.append(text(28, 108, "Listening recently", size=13, weight="700"))
