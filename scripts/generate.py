@@ -16,7 +16,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from xml.sax.saxutils import escape as _escape
 
-VERSION = "0.2.10"
+VERSION = "0.2.11"
 
 ROOT = Path(__file__).resolve().parent.parent
 ASSETS = ROOT / "assets"
@@ -24,6 +24,7 @@ ASSETS = ROOT / "assets"
 UA = f"ashuuya-profile-cards/{VERSION} (+https://github.com/ashuuya/ashuuya)"
 TZ = timezone.utc
 UPDATE_MINUTE_UTC = 0
+SHIKIMORI_UPDATE_MINUTE_UTC = 17
 SHIKIMORI_UPDATE_HOURS_UTC = (2, 4, 6, 8, 10, 12, 14)
 LIBREFM_UPDATE_HOURS_UTC = tuple(range(24))
 
@@ -123,9 +124,9 @@ def fmt_datetime(value: str) -> str:
     return f"{dt.day} {MONTHS[dt.month - 1]} {dt.year}, {dt.hour:02d}:{dt.minute:02d} UTC"
 
 
-def next_update(now: datetime, hours: tuple[int, ...]) -> datetime:
+def next_update(now: datetime, hours: tuple[int, ...], minute: int = UPDATE_MINUTE_UTC) -> datetime:
     now = now.astimezone(TZ)
-    candidate = now.replace(minute=UPDATE_MINUTE_UTC, second=0, microsecond=0)
+    candidate = now.replace(minute=minute, second=0, microsecond=0)
     if candidate <= now:
         candidate += timedelta(hours=1)
     while candidate.hour not in hours:
@@ -453,7 +454,9 @@ def render_shikimori(data: dict) -> str:
     parts.append(text(100, 47, "shikimori.rip", size=22, weight="700"))
     now = datetime.now(TZ)
     updated = fmt_datetime(now.isoformat())
-    upcoming = fmt_datetime(next_update(now, SHIKIMORI_UPDATE_HOURS_UTC).isoformat())
+    upcoming = fmt_datetime(
+        next_update(now, SHIKIMORI_UPDATE_HOURS_UTC, SHIKIMORI_UPDATE_MINUTE_UTC).isoformat()
+    )
     parts.append(text(100, 68, user.get("nickname") or "Shikimori", size=12, fill=MUTED))
     parts.append(text(852, 45, f"updated {updated}", size=11, fill=MUTED, anchor="end"))
     parts.append(text(852, 61, f"next ~ {upcoming}", size=11, fill=MUTED, anchor="end"))
