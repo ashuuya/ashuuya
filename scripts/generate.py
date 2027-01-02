@@ -16,7 +16,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from xml.sax.saxutils import escape as _escape
 
-VERSION = "0.2.8"
+VERSION = "0.2.9"
 
 ROOT = Path(__file__).resolve().parent.parent
 ASSETS = ROOT / "assets"

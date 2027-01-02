@@ -1,0 +1,51 @@
+name: Update Shikimori card
+
+on:
+  schedule:
+    - cron: "0 2,4,6,8,10,12,14 * * *"
+  workflow_dispatch:
+    inputs:
+      title_lang:
+        description: "Shikimori titles: romaji or ru"
+        type: choice
+        options:
+          - romaji
+          - ru
+        default: romaji
+
+permissions:
+  contents: write
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Self-check
+        run: python3 scripts/test_generate.py
+
+      - name: Generate Shikimori card
+        env:
+          TITLE_LANG: ${{ inputs.title_lang || 'romaji' }}
+        run: python3 scripts/generate.py shikimori
+
+      - name: Commit Shikimori card
+        run: |
+          if git diff --quiet -- assets/shikimori.svg; then
+            echo "No changes"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets/shikimori.svg
+          git commit -m "chore: update Shikimori card"
+          git pull --rebase origin main
+          git push origin main
