@@ -16,7 +16,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from xml.sax.saxutils import escape as _escape
 
-VERSION = "0.2.6"
+VERSION = "0.2.7"
 
 ROOT = Path(__file__).resolve().parent.parent
 ASSETS = ROOT / "assets"
@@ -24,7 +24,7 @@ ASSETS = ROOT / "assets"
 UA = f"ashuuya-profile-cards/{VERSION} (+https://github.com/ashuuya/ashuuya)"
 TZ = timezone.utc
 UPDATE_MINUTE_UTC = 0
-SHIKIMORI_UPDATE_HOURS_UTC = (0, 12)
+SHIKIMORI_UPDATE_HOURS_UTC = (2, 4, 6, 8, 10, 12, 14)
 LIBREFM_UPDATE_HOURS_UTC = tuple(range(24))
 
 SHIKI_BASE = "https://shikimori.rip"
