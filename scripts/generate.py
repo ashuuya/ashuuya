@@ -16,7 +16,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from xml.sax.saxutils import escape as _escape
 
-VERSION = "0.2.9"
+VERSION = "0.2.10"
 
 ROOT = Path(__file__).resolve().parent.parent
 ASSETS = ROOT / "assets"
@@ -485,7 +485,7 @@ def render_shikimori(data: dict) -> str:
     )
     stat_box(
         448,
-        "Manga",
+        "Manga/Ranobe",
         manga_stats,
         (stats.get("scores") or {}).get("manga") or {},
         [
