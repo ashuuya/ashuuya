@@ -16,7 +16,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from xml.sax.saxutils import escape as _escape
 
-VERSION = "0.2.7"
+VERSION = "0.2.8"
 
 ROOT = Path(__file__).resolve().parent.parent
 ASSETS = ROOT / "assets"
@@ -27,7 +27,7 @@ UPDATE_MINUTE_UTC = 0
 SHIKIMORI_UPDATE_HOURS_UTC = (2, 4, 6, 8, 10, 12, 14)
 LIBREFM_UPDATE_HOURS_UTC = tuple(range(24))
 
-SHIKI_BASE = "https://shikimori.rip"
+SHIKI_BASE = os.environ.get("SHIKI_BASE", "https://shikimori.rip").rstrip("/")
 SHIKI_ID = 101969
 LIBREFM_API = "https://libre.fm/2.0/"
 LIBREFM_USER = "ashuuya"
